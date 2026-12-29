@@ -21,7 +21,7 @@ apelink -s -l "$B/ape-aarch64.elf" -M "$B/ape-m1.c" -o "$OUT/cadical.ape" "$R/bu
 stub() { # <library name> <names> <table>
   python3 scripts/mksymtab.py stub "$B/aarch64-linux-cosmo-nm" "$OUT/lean.elf" "$OUT/$2.names" "$3" "$1" elf > "$OUT/$1.elf.s"
   aarch64-linux-cosmo-as "$OUT/$1.elf.s" -o "$OUT/$1.elf.o"
-  aarch64-linux-cosmo-ld -shared -soname "$1.so" -z max-page-size=65536 "$OUT/$1.elf.o" -o "$OUT/$1.so"
+  aarch64-linux-cosmo-ld -s -shared -soname "$1.so" -z max-page-size=65536 "$OUT/$1.elf.o" -o "$OUT/$1.so"
   python3 scripts/mksymtab.py stub "$B/aarch64-linux-cosmo-nm" "$OUT/lean.elf" "$OUT/$2.names" "$3" "$1" macho > "$OUT/$1.macho.s"
   clang -target arm64-apple-macos13 -c "$OUT/$1.macho.s" -o "$OUT/$1.macho.o"
   "${LD64:-$(command -v ld64.lld || ls /usr/bin/ld64.lld-* | tail -1)}" -arch arm64 -platform_version macos 13.0 13.0 -dylib \

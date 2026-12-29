@@ -13,6 +13,8 @@ root=${here%/*}
 cc=$root/libexec/cosmocc/bin
 host=${LEAN_HOST_CC:-cc}
 flags='-fpatchable-function-entry=0 -fasynchronous-unwind-tables'
+# Cosmopolitan's arm64 code keeps the thread pointer in x28, so plugins that call it must not use that register.
+hostflags='-fPIC -ffixed-x28 -w -DLEAN_COSMO_PLUGIN'
 die() { echo "leanc: $*" >&2; exit 1; }
 
 # Expand @file response files (one double-quoted argument per line, as Lake writes them).
@@ -67,7 +69,7 @@ compile)
   fi
   if [ -z "$out" ]; then out=${src##*/}; out=${out%.*}.o; fi
   command -v "$host" >/dev/null || exec "$driver" $flags "$@" -o "$out" # programs only
-  "$host" -fPIC -w -DLEAN_COSMO_PLUGIN "$@" -o "$out.host" &
+  "$host" $hostflags "$@" -o "$out.host" &
   "$driver" $flags "$@" -o "$out.tmp.o"; rc=$?
   wait $!; hrc=$?
   if [ $rc = 0 ] && [ $hrc = 0 ]; then
@@ -115,7 +117,7 @@ plugin)
       *.o|*.export|*.noexport)
         unpack "$a" "$tmp/$i.o" || exit
         set -- "$@" "$tmp/$i.o" ;;
-      *.c|*.cpp|*.cc|*.cxx) set -- "$@" -fPIC -w -DLEAN_COSMO_PLUGIN "$a" ;;
+      *.c|*.cpp|*.cc|*.cxx) set -- "$@" $hostflags "$a" ;;
       *) set -- "$@" "$a" ;;
     esac
   done

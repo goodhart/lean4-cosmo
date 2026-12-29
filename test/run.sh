@@ -25,7 +25,7 @@ check "Init and Std" 120 lean "$D/basic.lean"
 lean --run "$D/sys.lean" < /dev/null > sys.out 2>&1
 check "tasks, processes, files, locks" 10 diff sys.out "$D/sys.official"
 printf 'partial def f (n : Nat) : Nat := f (n+1) + 1\n#eval f 0\n' > so.lean
-check "stack overflow is reported" 60 sh -c 'lean so.lean 2>&1 | grep -i "stack overflow"'
+check "deep recursion is reported" 60 sh -c 'lean so.lean 2>&1 | grep -o "deep recursion was detected"'
 cp -r "$D/project" p && cd p || exit 1
 check "compile plugins" 300 lake build Demo
 check "run plugins in the elaborator" 300 lake build Checks
