@@ -1,0 +1,12 @@
+/dl/
+/build/
+/cosmocc/
+/cpp/
+/deps/
+/gen/
+/inc/
+/lean4/
+/off/
+/toolchain/
+mac-results.txt
+sys.mac

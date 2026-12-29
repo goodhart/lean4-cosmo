@@ -1,0 +1,93 @@
+diff --git a/include/uv/unix.h b/include/uv/unix.h
+index 4d5a958..6676862 100644
+--- a/include/uv/unix.h
++++ b/include/uv/unix.h
+@@ -63,6 +63,7 @@
+       defined(__NetBSD__)
+ # include "uv/bsd.h"
+ #elif defined(__CYGWIN__) || \
++      defined(__COSMOPOLITAN__) || \
+       defined(__MSYS__)   || \
+       defined(__HAIKU__)  || \
+       defined(__QNX__)    || \
+diff --git a/src/unix/bsd-ifaddrs.c b/src/unix/bsd-ifaddrs.c
+index 6829e2a..4afeb46 100644
+--- a/src/unix/bsd-ifaddrs.c
++++ b/src/unix/bsd-ifaddrs.c
+@@ -27,7 +27,7 @@
+ 
+ #include <ifaddrs.h>
+ #include <net/if.h>
+-#if !defined(__CYGWIN__) && !defined(__MSYS__) && !defined(__GNU__)
++#if !defined(__CYGWIN__) && !defined(__MSYS__) && !defined(__GNU__) && !defined(__COSMOPOLITAN__)
+ #include <net/if_dl.h>
+ #endif
+ 
+@@ -40,7 +40,7 @@ static int uv__ifaddr_exclude(struct ifaddrs *ent, int exclude_type) {
+     return 1;
+   if (ent->ifa_addr == NULL)
+     return 1;
+-#if !defined(__CYGWIN__) && !defined(__MSYS__) && !defined(__GNU__)
++#if !defined(__CYGWIN__) && !defined(__MSYS__) && !defined(__GNU__) && !defined(__COSMOPOLITAN__)
+   /*
+    * If `exclude_type` is `UV__EXCLUDE_IFPHYS`, return whether `sa_family`
+    * equals `AF_LINK`. Otherwise, the result depends on the operating
+@@ -130,7 +130,7 @@ int uv_interface_addresses(uv_interface_address_t** addresses, int* count) {
+     address++;
+   }
+ 
+-#if !(defined(__CYGWIN__) || defined(__MSYS__)) && !defined(__GNU__)
++#if !(defined(__CYGWIN__) || defined(__MSYS__)) && !defined(__GNU__) && !defined(__COSMOPOLITAN__)
+   /* Fill in physical addresses for each interface */
+   for (ent = addrs; ent != NULL; ent = ent->ifa_next) {
+     int i;
+diff --git a/src/unix/internal.h b/src/unix/internal.h
+index f557f94..03850f3 100644
+--- a/src/unix/internal.h
++++ b/src/unix/internal.h
+@@ -23,6 +23,10 @@
+ #define UV_UNIX_INTERNAL_H_
+ 
+ #include "uv-common.h"
++#ifdef __COSMOPOLITAN__
++unsigned if_nametoindex(const char*);
++char* if_indextoname(unsigned, char*);
++#endif
+ 
+ #include <assert.h>
+ #include <limits.h> /* _POSIX_PATH_MAX, PATH_MAX */
+diff --git a/src/unix/udp.c b/src/unix/udp.c
+index 14fd836..5471abc 100644
+--- a/src/unix/udp.c
++++ b/src/unix/udp.c
+@@ -853,6 +853,7 @@ static int uv__udp_set_membership6(uv_udp_t* handle,
+     !defined(__ANDROID__) &&                                        \
+     !defined(__DragonFly__) &&                                      \
+     !defined(__GNU__) &&                                            \
++    !defined(__COSMOPOLITAN__) &&                                   \
+     !defined(QNX_IOPKT)
+ static int uv__udp_set_source_membership4(uv_udp_t* handle,
+                                           const struct sockaddr_in* multicast_addr,
+@@ -1064,7 +1065,7 @@ int uv_udp_set_source_membership(uv_udp_t* handle,
+     !defined(__NetBSD__) &&                                         \
+     !defined(__ANDROID__) &&                                        \
+     !defined(__DragonFly__) &&                                      \
+-    !defined(__GNU__) &&                                          \
++    !defined(__GNU__) && !defined(__COSMOPOLITAN__) &&              \
+     !defined(QNX_IOPKT)
+   int err;
+   union uv__sockaddr mcast_addr;
+diff --git a/src/uv-common.c b/src/uv-common.c
+index 4538c15..0e09a19 100644
+--- a/src/uv-common.c
++++ b/src/uv-common.c
+@@ -21,6 +21,9 @@
+ 
+ #include "uv.h"
+ #include "uv-common.h"
++#ifdef __COSMOPOLITAN__
++unsigned if_nametoindex(const char*);
++#endif
+ 
+ #include <assert.h>
+ #include <errno.h>

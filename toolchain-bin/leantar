@@ -1,0 +1,9 @@
+#!/bin/sh
+# leantar is an upstream Rust program; pick the official binary for this system.
+self=$0
+while [ -L "$self" ]; do
+  l=$(readlink "$self"); case $l in /*) self=$l ;; *) self=${self%/*}/$l ;; esac
+done
+here=$(cd "${self%/*}" && pwd -P) || exit 1
+case $(uname -s) in Darwin) os=macos ;; *) os=linux ;; esac
+exec "${here%/*}/libexec/leantar/$os-arm64" "$@"

@@ -1,0 +1,12 @@
+tasks 99499005000000
+proc child 3
+data
+1 true
+no such file or directory (error code: 2)
+  file: nope
+no such file or directory (error code: 2)
+  file: no-such-cmd
+(some lean)
+lock true
+slept true
+8 true

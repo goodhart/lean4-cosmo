@@ -1,0 +1,3 @@
+9a10,11
+>   /* with -z separate-code: keep the headers out of the code segment's first page */
+>   . = ALIGN(CONSTANT(MAXPAGESIZE));

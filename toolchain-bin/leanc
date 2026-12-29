@@ -1,0 +1,28 @@
+#!/bin/sh
+# Lean C compiler: the bundled compiler plus the flags for Lean's headers and libraries.
+self=$0
+while [ -L "$self" ]; do
+  l=$(readlink "$self"); case $l in /*) self=$l ;; *) self=${self%/*}/$l ;; esac
+done
+here=$(cd "${self%/*}" && pwd -P) || exit 1
+root=${LEAN_SYSROOT:-${here%/*}}
+cflags="-fstack-clash-protection -ffp-contract=off"
+libs="-Wl,--start-group -lleancpp -lLean -lStd -lInit -lleanrt -lLake -lLeanExport -lcadical -luv -lssl -lcrypto -lgmp -Wl,--end-group -Wl,--gc-sections"
+if [ $# -eq 0 ]; then
+  echo "Lean C compiler: a wrapper around $here/clang (override with LEAN_CC)."
+  echo "Options: --print-cflags, --print-ldflags"
+  exit 1
+fi
+link=1
+for a; do
+  case $a in
+    --print-cflags) echo "-I $root/include $cflags"; exit 0 ;;
+    --print-ldflags) echo "-I $root/include $cflags -L $root/lib/lean $libs"; exit 0 ;;
+    -c|-S|-E|-shared) link= ;;
+  esac
+done
+cc=${LEAN_CC:-$here/clang}
+if [ -n "$link" ]; then
+  exec "$cc" -I "$root/include" $cflags "$@" -L "$root/lib/lean" $libs
+fi
+exec "$cc" -I "$root/include" $cflags "$@"

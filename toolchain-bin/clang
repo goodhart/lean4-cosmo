@@ -1,0 +1,130 @@
+#!/bin/sh
+# C compiler driver of the Cosmopolitan Lean toolchain (named `clang` because Lake looks for that
+# name). It runs the bundled cosmocc GCC and has three modes:
+#   -c / -S / -E   compile, as usual
+#   -shared        make a Lean plugin: a relocatable arm64 object that this toolchain's `lean`
+#                  loads itself, on Linux and macOS alike (not a host .so/.dylib)
+#   otherwise      link a program and wrap it as an Actually Portable Executable
+self=$0
+while [ -L "$self" ]; do
+  l=$(readlink "$self"); case $l in /*) self=$l ;; *) self=${self%/*}/$l ;; esac
+done
+here=$(cd "${self%/*}" && pwd -P) || exit 1
+root=${here%/*}
+cc=$root/libexec/cosmocc/bin
+cxx=
+mode=link out=a.out
+flags='-fpatchable-function-entry=0 -fasynchronous-unwind-tables'
+
+# Expand @file response files (one double-quoted argument per line, as Lake writes them).
+q() { printf %s "$1" | sed "s/'/'\\\\''/g; 1s/^/'/; \$s/\$/'/"; }
+expand=
+for a; do case $a in @*) expand=1 ;; esac; done
+if [ -n "$expand" ]; then
+  list=
+  for a; do
+    case $a in
+      @*) [ -f "${a#@}" ] || { echo "leanc: cannot read ${a#@}" >&2; exit 1; }
+          list="$list $(sed -e "s/^\"\(.*\)\"\$/\1/" -e 's/\\\(["\\]\)/\1/g' -e "s/'/'\\\\''/g" -e "/^\$/d" -e "s/^/'/" -e "s/\$/'/" "${a#@}" | tr '\n' ' ')" ;;
+      *) list="$list $(q "$a")" ;;
+    esac
+  done
+  eval "set -- $list"
+fi
+
+prev=
+for a; do
+  case $prev in -o) out=$a ;; esac
+  prev=$a
+  case $a in
+    -c|-S|-E|-M|-MM) mode=compile ;;
+    -shared) mode=plugin ;;
+    -o?*) out=${a#-o} ;;
+    --version) echo "clang (cosmocc wrapper)"; exec "$cc/aarch64-unknown-cosmo-cc" --version ;;
+    --print-target-triple|-dumpmachine) echo aarch64-unknown-cosmo; exit 0 ;;
+  esac
+done
+
+if [ $mode = compile ]; then
+  n=$#
+  while [ $n -gt 0 ]; do
+    a=$1; shift; n=$((n - 1))
+    case $a in
+      -Wno-unused-command-line-argument|-Wl,*|-fuse-ld=*|-pthread) ;;
+      -L|-l) [ $n -gt 0 ] && { shift; n=$((n - 1)); } ;;
+      -L*|-l*) ;;
+      *.cpp|*.cc|*.cxx) cxx=1; set -- "$@" "$a" ;;
+      *) set -- "$@" "$a" ;;
+    esac
+  done
+  if [ -n "$cxx" ]; then
+    exec "$cc/aarch64-unknown-cosmo-c++" $flags -fexceptions -frtti -w "$@"
+  fi
+  exec "$cc/aarch64-unknown-cosmo-cc" $flags "$@"
+fi
+
+if [ $mode = plugin ]; then
+  # Keep objects and static archives. Other plugins (*.so) and system libraries are bound by `lean`
+  # when it loads the result, so they must not be linked in.
+  n=$# whole= srcs= dirs=
+  while [ $n -gt 0 ]; do
+    a=$1; shift; n=$((n - 1))
+    case $a in
+      -o|-L|-I|-l) [ $n -gt 0 ] && { [ "$a" = -L ] && dirs="$dirs:$1"; shift; n=$((n - 1)); } ;;
+      -L*) dirs="$dirs:${a#-L}" ;;
+      -Wl,--whole-archive) set -- "$@" --whole-archive ;;
+      -Wl,--no-whole-archive) set -- "$@" --no-whole-archive ;;
+      -l*) name=${a#-l}
+           case $name in Init|Std|Lean|Lake|leanrt|leancpp|LeanExport|Init_shared|leanshared*|Lake_shared) continue ;; esac
+           old=$IFS; IFS=:
+           for d in $dirs; do
+             if [ -n "$d" ] && [ -f "$d/lib$name.a" ]; then IFS=$old; set -- "$@" "$d/lib$name.a"; break; fi
+           done
+           IFS=$old ;;
+      *.o|*.a|*.o.export|*.o.noexport) set -- "$@" "$a" ;;
+      *.c|*.cpp|*.cc) t=$out.${a##*/}.o
+           "$0" -c -o "$t" "$a" || exit
+           set -- "$@" "$t" ;;
+      *) ;;
+    esac
+  done
+  if [ $# -eq 0 ]; then
+    # Lake makes empty libraries too
+    : > "$out.empty.c" && "$cc/aarch64-unknown-cosmo-cc" -c -o "$out.empty.o" "$out.empty.c" || exit
+    set -- "$out.empty.o"
+  fi
+  exec "$cc/aarch64-linux-cosmo-ld" -r -o "$out" "$@"
+fi
+
+# link a program
+n=$# rdynamic=
+while [ $n -gt 0 ]; do
+  a=$1; shift; n=$((n - 1))
+  case $a in
+    -o) shift; n=$((n - 1)) ;;
+    -o?*|-Wno-unused-command-line-argument|-fuse-ld=*|-Wl,-rpath*|-Wl,-Bstatic|-Wl,-Bdynamic|-Wl,-Bsymbolic|-Wl,--as-needed|-Wl,--no-as-needed|-ldl|-lrt|-lc++|-lc++abi|-pthread|-lpthread|-fPIC) ;;
+    -rdynamic) rdynamic=1 ;;
+    *.so) echo "leanc: warning: ignoring shared library $a" >&2 ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done
+if [ -n "$rdynamic" ]; then
+  # The program evaluates Lean code (Lake's `supportInterpreter`), so it needs a symbol table that
+  # can be searched at run time: link once to learn the symbols, then again with the table.
+  "$cc/aarch64-unknown-cosmo-c++" $flags -fexceptions -frtti -o "$out.elf" "$@" -Wl,--no-gc-sections || exit
+  "$cc/aarch64-linux-cosmo-nm" -g --defined-only -P "$out.elf" | LC_ALL=C awk '$2 ~ /^[TDBRVW]$/ && $1 !~ /^(_Z|\.|__mi_|lean_g_tls|lean_cosmo_symtab)/ {print $1}' > "$out.nm" || exit
+  "$cc/aarch64-linux-cosmo-objdump" -t "$out.elf" 2>/dev/null | awk '$0 ~ /\.tdata|\.tbss/ {print $NF}' > "$out.tls"
+  LC_ALL=C sort -u "$out.nm" | LC_ALL=C awk -v tls="$out.tls" '
+    BEGIN { while ((getline l < tls) > 0) skip[l] = 1
+            print "\t.section .data.rel.ro.symtab,\"aw\"\n\t.balign 8\n\t.globl lean_cosmo_symtab\nlean_cosmo_symtab:" }
+    !($1 in skip) { name[n++] = $1; print "\t.quad .Ls" (n - 1) "," $1 }
+    END { print "\t.section .rodata.symtab,\"a\"\n\t.balign 8\n\t.globl lean_cosmo_symtab_size\nlean_cosmo_symtab_size:\t.quad " n
+          for (i = 0; i < n; i++) print ".Ls" i ":\t.asciz \"" name[i] "\"" }' > "$out.symtab.s" || exit
+  "$cc/aarch64-linux-cosmo-as" "$out.symtab.s" -o "$out.symtab.o" || exit
+  set -- "$out.symtab.o" "$@" -Wl,--no-gc-sections
+fi
+"$cc/aarch64-unknown-cosmo-c++" $flags -fexceptions -frtti -o "$out.elf" "$@" &&
+"$cc/apelink" -s -l "$cc/ape-aarch64.elf" -M "$cc/ape-m1.c" -o "$out" "$out.elf"
+rc=$?
+rm -f "$out.elf" "$out.nm" "$out.tls" "$out.symtab.s" "$out.symtab.o"
+exit $rc
