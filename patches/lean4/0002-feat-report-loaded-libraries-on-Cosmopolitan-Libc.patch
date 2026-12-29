@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 22:31:58 -0600
+Subject: [PATCH 2/4] feat: report loaded libraries on Cosmopolitan Libc
+
+`compact.cpp` lists loaded libraries through `dl_iterate_phdr`, which
+Cosmopolitan lacks. Its executables are static and loaded at a fixed
+address, so report the executable as the only library.
+
+Assisted-by: Claude:claude-opus-5-6
+---
+ src/runtime/compact.cpp | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/runtime/compact.cpp b/src/runtime/compact.cpp
+index 278bc458..d8e9dba0 100644
+--- a/src/runtime/compact.cpp
++++ b/src/runtime/compact.cpp
+@@ -25,7 +25,7 @@ Author: Leonardo de Moura
+ #ifdef __APPLE__
+ #include <mach-o/dyld.h>
+ #include <mach-o/getsect.h>
+-#elif !defined(LEAN_WINDOWS)
++#elif !defined(LEAN_WINDOWS) && !defined(__COSMOPOLITAN__)
+ #include <link.h>
+ #endif
+ 
+@@ -100,6 +100,10 @@ LEAN_EXPORT std::vector<lib_info> get_loaded_libs() {
+         if (!name) continue;
+         libs.push_back({reinterpret_cast<size_t>(hdr), name});
+     }
++#elif defined(__COSMOPOLITAN__)
++    // Static executable at a fixed address: one library.
++    extern char exe_start[] __asm__("__executable_start");
++    libs.push_back({reinterpret_cast<size_t>(exe_start), ""});
+ #else
+     // Linux: use dl_iterate_phdr
+     dl_iterate_phdr([](struct dl_phdr_info * info, size_t, void * data) -> int {

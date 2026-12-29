@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 22:31:58 -0600
+Subject: [PATCH 3/4] feat: support file renames and `IO.appPath` on
+ Cosmopolitan Libc
+
+There is no portable `renameat2(RENAME_NOREPLACE)`. Use `link` and
+`unlink`, which fail atomically if the target exists. Directories and file
+systems without hard links check for the target first, which leaves a small
+race.
+
+Take the executable path from `GetProgramExecutableName`. The tools are
+links to one executable, so keep the name of a link to a sibling file:
+`bin/lake` stays `bin/lake`.
+
+Assisted-by: Claude:claude-opus-5-6
+---
+ src/runtime/io.cpp | 42 +++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/src/runtime/io.cpp b/src/runtime/io.cpp
+index dfc5d130..e27b722e 100644
+--- a/src/runtime/io.cpp
++++ b/src/runtime/io.cpp
+@@ -60,7 +60,9 @@ Authors: Leonardo de Moura, Sebastian Ullrich
+ #endif
+ 
+ #ifndef LEAN_WINDOWS
+-#ifndef __APPLE__
++#if defined(__COSMOPOLITAN__)
++#include <cosmo.h>
++#elif !defined(__APPLE__)
+ #include <sys/syscall.h>
+ #include <linux/fs.h> // RENAME_NOREPLACE
+ #endif
+@@ -1289,9 +1291,26 @@ extern "C" LEAN_EXPORT obj_res lean_io_rename_if_new(b_obj_arg from, b_obj_arg t
+ #else
+ #if defined(__APPLE__)
+     bool ok = renameatx_np(AT_FDCWD, from_str, AT_FDCWD, to_str, RENAME_EXCL) == 0;
++#else
++#if defined(__COSMOPOLITAN__)
++    // Cosmopolitan has no portable `renameat2`. `link` fails atomically if the target exists;
++    // directories cannot be hard-linked, so they (and file systems without links) check first.
++    bool ok;
++    struct stat st_to;
++    if (link(from_str, to_str) == 0) {
++        ok = unlink(from_str) == 0;
++    } else if (errno == EEXIST) {
++        ok = false;
++    } else if (lstat(to_str, &st_to) == 0) {
++        errno = EEXIST;
++        ok = false;
++    } else {
++        ok = rename(from_str, to_str) == 0;
++    }
+ #else
+     // glibc 2.26 does not yet have `renameat2` (2.28+)
+     bool ok = syscall(SYS_renameat2, AT_FDCWD, from_str, AT_FDCWD, to_str, RENAME_NOREPLACE) == 0;
++#endif
+ #endif
+     if (!ok) {
+         std::ostringstream s;
+@@ -1459,6 +1478,27 @@ extern "C" LEAN_EXPORT obj_res lean_io_app_path() {
+     if (!realpath(buf1, buf2))
+         return io_result_mk_error("failed to resolve symbolic links when locating application");
+     return io_result_mk_ok(mk_string(buf2));
++#elif defined(__COSMOPOLITAN__)
++    char buf[PATH_MAX];
++    char const * exe = GetProgramExecutableName();
++    if (!exe) return io_result_mk_error("failed to locate application");
++    // The tools are links to one file in `bin/`: follow links from elsewhere, but keep the name
++    // of a link to a sibling, so that `lake` is reported as `bin/lake`.
++    std::string p(exe);
++    for (int i = 0; i < 40; i++) {
++        ssize_t n = readlink(p.c_str(), buf, sizeof(buf) - 1);
++        if (n < 0) break;
++        buf[n] = 0;
++        if (!strchr(buf, '/')) break;
++        if (buf[0] == '/') { p = buf; continue; }
++        size_t slash = p.rfind('/');
++        p = (slash == std::string::npos ? std::string() : p.substr(0, slash + 1)) + buf;
++    }
++    size_t slash = p.rfind('/');
++    std::string dir = slash == std::string::npos ? "." : slash == 0 ? "/" : p.substr(0, slash);
++    if (!realpath(dir.c_str(), buf))
++        return io_result_mk_error("failed to locate application");
++    return io_result_mk_ok(mk_string(std::string(buf) + "/" + (slash == std::string::npos ? p : p.substr(slash + 1))));
+ #elif defined(LEAN_EMSCRIPTEN)
+     // See https://emscripten.org/docs/api_reference/emscripten.h.html#c.EM_ASM_INT
+     char* appPath = reinterpret_cast<char*>(EM_ASM_INT({

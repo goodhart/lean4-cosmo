@@ -23,7 +23,7 @@ Nothing has run on macOS yet. Everything said about macOS below is design, not a
   sorted table of 285,349 names is linked in instead (`scripts/mksymtab.py`). Lake's symbols are
   hidden from plain `lean`, because its modules are not initialized there.
 - **Plugins** (`precompileModules`). `leanc -shared` makes a relocatable arm64 object, and `lean` loads it
-  with its own loader (`patches/cosmo_dl.cpp`). Neither system's dynamic linker is involved, so one
+  with its own loader (`src/library/cosmo_dl.cpp` in `patches/lean4/`). Neither system's dynamic linker is involved, so one
   file is meant to work on both. Plugins from other toolchains are rejected with a message.
 - **C compiler.** `bin/clang` and `bin/leanc` are scripts around a trimmed cosmocc GCC in `libexec/`.
 - **Platform.** `System.Platform.target` is `aarch64-unknown-cosmo` on both systems; `isOSX` and `isLinux`

@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."; R=$PWD
 LEAN=4.38.0-rc2 COMMIT=f0762daa887268d43a6198ba4c4eed7f8e3ad59b
-mkdir -p dl build off inc/lean cpp gen deps/include deps/lib
+mkdir -p dl build off inc/lean gen deps/include deps/lib
 get() { [ -f "dl/$1" ] || { curl -fsSL -o "dl/$1.part" "$2" && mv "dl/$1.part" "dl/$1"; }; }
 clone() { [ -d "$3/.git" ] || git -c advice.detachedHead=false clone -q --depth 1 -b "$2" "$1" "$3"; }
 patched() { git -C "$1" apply --reverse --check "$R/patches/$2" 2>/dev/null || git -C "$1" apply "$R/patches/$2"; }
@@ -18,6 +18,7 @@ get lean.tar.zst https://github.com/leanprover/lean4/releases/download/v$LEAN/le
 [ -d off/lean-$LEAN-linux ] || zstd -dc dl/lean.tar.zst | tar x -C off
 clone https://github.com/leanprover/lean4 v$LEAN lean4
 [ "$(git -C lean4 rev-parse HEAD)" = $COMMIT ] || { echo "unexpected Lean commit"; exit 1; }
+if [ ! -f lean4/src/library/cosmo_dl.cpp ]; then for p in patches/lean4/*.patch; do git -C lean4 apply "$R/$p"; done; fi
 
 get gmp-6.3.0.tar.xz https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz
 get cadical.tgz https://github.com/arminbiere/cadical/archive/refs/tags/rel-3.0.1.tar.gz
@@ -26,8 +27,6 @@ clone https://github.com/libuv/libuv v1.53.0 dl/libuv;                 patched d
 clone https://github.com/microsoft/mimalloc v3.6.1 dl/mimalloc;        patched dl/mimalloc mimalloc-cosmo.patch
 clone https://github.com/openssl/openssl openssl-4.1.1 build/openssl;  patched build/openssl openssl-armcap.patch
 
-[ -d cpp/src ] || cp -r lean4/src cpp/src
-python3 scripts/patch.py
 cp dl/mimalloc/include/mimalloc.h off/lean-$LEAN-linux/include/lean/config.h inc/lean/
 
 # every core module that the release ships, as a path without extension

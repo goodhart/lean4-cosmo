@@ -20,9 +20,9 @@ Target: Lean v4.38.0-rc2, commit `f0762daa887268d43a6198ba4c4eed7f8e3ad59b`, bui
 
 ## Layout
 
-- `patches/`: changes to libuv, mimalloc, OpenSSL and cosmocc's linker script, plus the symbol table and
-  plugin loader (`cosmo_dl.cpp`) and the combined entry point (`multicall.cpp`)
-- `scripts/`: the build; `patch.py` applies the changes to Lean's own C++
+- `patches/`: the commits for Lean itself (`lean4/`), changes to libuv, mimalloc, OpenSSL and cosmocc's linker
+  script, and the combined entry point (`multicall.cpp`)
+- `scripts/`: the build
 - `wrappers/`: the wrappers that stand in for `clang`, `leanc`, `llvm-ar` and `leantar`
 - `test/`, `mac-test.sh`: checks to run on a packaged toolchain
 
