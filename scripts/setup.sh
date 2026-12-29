@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/.."; . scripts/env.sh
 LEAN=$LEAN_VERSION COMMIT=$LEAN_COMMIT
 mkdir -p dl build off inc/lean gen deps/include deps/lib
-get() { [ -f "dl/$1" ] || { curl -fsSL -o "dl/$1.part" "$2" && mv "dl/$1.part" "dl/$1"; }; }
+get() { [ -f "dl/$1" ] || { curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -C - -o "dl/$1.part" "$2" && mv "dl/$1.part" "dl/$1"; }; }
 clone() { [ -d "$3/.git" ] || git -c advice.detachedHead=false clone -q --depth 1 -b "$2" "$1" "$3"; }
 patched() { git -C "$1" apply --reverse --check "$R/patches/$2" 2>/dev/null || git -C "$1" apply "$R/patches/$2"; }
 

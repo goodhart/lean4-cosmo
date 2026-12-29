@@ -19,11 +19,20 @@ jobs:
       - name: Install tools and let the kernel run cosmocc's programs
         run: |
           sudo apt-get update -q && sudo apt-get install -yq lld clang zstd rsync
-          curl -fsSL -o /tmp/ape https://cosmo.zip/pub/cosmos/bin/ape-x86_64.elf
+          curl -fsSL --retry 5 --retry-all-errors -o /tmp/ape https://cosmo.zip/pub/cosmos/bin/ape-x86_64.elf
           sudo install /tmp/ape /usr/bin/ape
           echo ':APE:M::MZqFpD::/usr/bin/ape:' | sudo tee /proc/sys/fs/binfmt_misc/register || true
           df -h /
       # The generated C only depends on the Lean version. The rest is keyed by everything that affects it.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            dl/*.zip
+            dl/*.zst
+            dl/*.gz
+            dl/*.tgz
+            dl/*.xz
+          key: dl-${{ hashFiles('scripts/env.sh', 'scripts/setup.sh') }}
       - uses: actions/cache@v4
         with:
           path: gen/core
