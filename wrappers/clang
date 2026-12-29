@@ -1,10 +1,9 @@
 #!/bin/sh
-# C compiler driver of the Cosmopolitan Lean toolchain (named `clang` because Lake looks for that
-# name). It runs the bundled cosmocc GCC and has three modes:
-#   -c / -S / -E   compile, as usual
-#   -shared        make a Lean plugin: a relocatable arm64 object that this toolchain's `lean`
-#                  loads itself, on Linux and macOS alike (not a host .so/.dylib)
-#   otherwise      link a program and wrap it as an Actually Portable Executable
+# C compiler driver of the Cosmopolitan Lean toolchain (named `clang` because Lake looks for that name).
+#   -c        compile twice, like a fat LTO object: with the bundled cosmocc for programs, and with the host's `cc`
+#             for plugins. The host object is stored in the section `.lean_host`, which linkers discard.
+#   -shared   link the host objects into a plugin with the host's `cc` (override with LEAN_HOST_CC)
+#   otherwise link a program and wrap it as an Actually Portable Executable
 self=$0
 while [ -L "$self" ]; do
   l=$(readlink "$self"); case $l in /*) self=$l ;; *) self=${self%/*}/$l ;; esac
@@ -12,9 +11,9 @@ done
 here=$(cd "${self%/*}" && pwd -P) || exit 1
 root=${here%/*}
 cc=$root/libexec/cosmocc/bin
-cxx=
-mode=link out=a.out
+host=${LEAN_HOST_CC:-cc}
 flags='-fpatchable-function-entry=0 -fasynchronous-unwind-tables'
+die() { echo "leanc: $*" >&2; exit 1; }
 
 # Expand @file response files (one double-quoted argument per line, as Lake writes them).
 q() { printf %s "$1" | sed "s/'/'\\\\''/g; 1s/^/'/; \$s/\$/'/"; }
@@ -24,7 +23,7 @@ if [ -n "$expand" ]; then
   list=
   for a; do
     case $a in
-      @*) [ -f "${a#@}" ] || { echo "leanc: cannot read ${a#@}" >&2; exit 1; }
+      @*) [ -f "${a#@}" ] || die "cannot read ${a#@}"
           list="$list $(sed -e "s/^\"\(.*\)\"\$/\1/" -e 's/\\\(["\\]\)/\1/g' -e "s/'/'\\\\''/g" -e "/^\$/d" -e "s/^/'/" -e "s/\$/'/" "${a#@}" | tr '\n' ' ')" ;;
       *) list="$list $(q "$a")" ;;
     esac
@@ -32,12 +31,13 @@ if [ -n "$expand" ]; then
   eval "set -- $list"
 fi
 
-prev=
+mode=link out= prev= fat=1
 for a; do
-  case $prev in -o) out=$a ;; esac
+  [ "$prev" = -o ] && out=$a
   prev=$a
   case $a in
-    -c|-S|-E|-M|-MM) mode=compile ;;
+    -c) mode=compile ;;
+    -S|-E|-M|-MM) mode=compile fat= ;;
     -shared) mode=plugin ;;
     -o?*) out=${a#-o} ;;
     --version) echo "clang (cosmocc wrapper)"; exec "$cc/aarch64-unknown-cosmo-cc" --version ;;
@@ -45,57 +45,88 @@ for a; do
   esac
 done
 
-if [ $mode = compile ]; then
-  n=$#
+case $mode in
+compile)
+  n=$# cxx= src=
   while [ $n -gt 0 ]; do
     a=$1; shift; n=$((n - 1))
     case $a in
-      -Wno-unused-command-line-argument|-Wl,*|-fuse-ld=*|-pthread) ;;
-      -L|-l) [ $n -gt 0 ] && { shift; n=$((n - 1)); } ;;
-      -L*|-l*) ;;
-      *.cpp|*.cc|*.cxx) cxx=1; set -- "$@" "$a" ;;
+      -o) shift; n=$((n - 1)) ;;
+      -o?*|-Wno-unused-command-line-argument|-Wl,*|-fuse-ld=*|-pthread|-L?*|-l?*) ;;
+      -L|-l) shift; n=$((n - 1)) ;;
+      *.cpp|*.cc|*.cxx) cxx=1; src=$a; set -- "$@" "$a" ;;
+      *.c) src=$a; set -- "$@" "$a" ;;
       *) set -- "$@" "$a" ;;
     esac
   done
-  if [ -n "$cxx" ]; then
-    exec "$cc/aarch64-unknown-cosmo-c++" $flags -fexceptions -frtti -w "$@"
+  if [ -n "$cxx" ]; then set -- -fexceptions -frtti "$@"; driver=$cc/aarch64-unknown-cosmo-c++
+  else driver=$cc/aarch64-unknown-cosmo-cc; fi
+  if [ -z "$fat" ]; then
+    [ -n "$out" ] && set -- "$@" -o "$out"
+    exec "$driver" $flags "$@"
   fi
-  exec "$cc/aarch64-unknown-cosmo-cc" $flags "$@"
-fi
+  if [ -z "$out" ]; then out=${src##*/}; out=${out%.*}.o; fi
+  command -v "$host" >/dev/null || exec "$driver" $flags "$@" -o "$out" # programs only
+  "$host" -fPIC -w -DLEAN_COSMO_PLUGIN "$@" -o "$out.host" &
+  "$driver" $flags "$@" -o "$out.tmp.o"; rc=$?
+  wait $!; hrc=$?
+  if [ $rc = 0 ] && [ $hrc = 0 ]; then
+    "$cc/aarch64-linux-cosmo-objcopy" --add-section .lean_host="$out.host" \
+      --set-section-flags .lean_host=readonly,exclude "$out.tmp.o" "$out"; rc=$?
+  fi
+  rm -f "$out.tmp.o" "$out.host"
+  [ $rc = 0 ] && exit $hrc
+  exit $rc ;;
 
-if [ $mode = plugin ]; then
-  # Keep objects and static archives. Other plugins (*.so) and system libraries are bound by `lean`
-  # when it loads the result, so they must not be linked in.
-  n=$# whole= srcs= dirs=
+plugin)
+  # Replace objects by the host objects inside them. Symbols of Lean and of other plugins are bound when the plugin
+  # is loaded, so the toolchain's own libraries are left out.
+  out=${out:-a.out} tmp=${out:-a.out}.tmp
+  rm -rf "$tmp"; mkdir -p "$tmp" || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  objcopy=$cc/aarch64-linux-cosmo-objcopy
+  unpack() { # <object> <output>
+    "$objcopy" --dump-section .lean_host="$2" "$1" /dev/null 2>"$tmp/err" ||
+      die "$1 has no host code; it must be compiled by this toolchain's leanc, with a C compiler (cc) installed"
+  }
+  darwin=
+  [ "$(uname -s)" = Darwin ] && darwin=1
+  n=$# i=0
   while [ $n -gt 0 ]; do
-    a=$1; shift; n=$((n - 1))
+    a=$1; shift; n=$((n - 1)); i=$((i + 1))
     case $a in
-      -o|-L|-I|-l) [ $n -gt 0 ] && { [ "$a" = -L ] && dirs="$dirs:$1"; shift; n=$((n - 1)); } ;;
-      -L*) dirs="$dirs:${a#-L}" ;;
-      -Wl,--whole-archive) set -- "$@" --whole-archive ;;
-      -Wl,--no-whole-archive) set -- "$@" --no-whole-archive ;;
-      -l*) name=${a#-l}
-           case $name in Init|Std|Lean|Lake|leanrt|leancpp|LeanExport|Init_shared|leanshared*|Lake_shared) continue ;; esac
-           old=$IFS; IFS=:
-           for d in $dirs; do
-             if [ -n "$d" ] && [ -f "$d/lib$name.a" ]; then IFS=$old; set -- "$@" "$d/lib$name.a"; break; fi
-           done
-           IFS=$old ;;
-      *.o|*.a|*.o.export|*.o.noexport) set -- "$@" "$a" ;;
-      *.c|*.cpp|*.cc) t=$out.${a##*/}.o
-           "$0" -c -o "$t" "$a" || exit
-           set -- "$@" "$t" ;;
-      *) ;;
+      -shared) ;;
+      -o) shift; n=$((n - 1)) ;;
+      -o?*|-Wno-unused-command-line-argument|-fuse-ld=*|-Wl,-Bstatic|-Wl,-Bdynamic) ;;
+      -Wl,--start-group|-Wl,--end-group|-Wl,--gc-sections|-Wl,--as-needed|-Wl,--no-as-needed) ;;
+      -lInit|-lStd|-lLean|-lLake|-lleanrt|-lleancpp|-lLeanExport|-lInit_shared|-lleanshared*|-lLake_shared) ;;
+      -lcadical|-luv|-lssl|-lcrypto|-lgmp|-lc++|-lc++abi|-lunwind) ;;
+      -Wl,-force_load,*.a|*.a)
+        lib=${a#-Wl,-force_load,}; d=$tmp/$i; mkdir "$d"
+        lib=$(cd "$(dirname "$lib")" && pwd -P)/${lib##*/}
+        (cd "$d" && "$cc/aarch64-linux-cosmo-ar" x "$lib") || exit
+        for o in "$d"/*; do
+          [ -f "$o" ] || continue
+          unpack "$o" "$o.host.o" || exit; rm "$o"
+        done
+        # one archive, so that `--whole-archive` and `-force_load` keep their meaning
+        (cd "$d" && ar rcs lib.a ./*.host.o) 2>/dev/null || die "cannot repack $lib"
+        set -- "$@" "${a%"${a#-Wl,-force_load,}"}$d/lib.a" ;;
+      *.o|*.export|*.noexport)
+        unpack "$a" "$tmp/$i.o" || exit
+        set -- "$@" "$tmp/$i.o" ;;
+      *.c|*.cpp|*.cc|*.cxx) set -- "$@" -fPIC -w -DLEAN_COSMO_PLUGIN "$a" ;;
+      *) set -- "$@" "$a" ;;
     esac
   done
-  if [ $# -eq 0 ]; then
-    # Lake makes empty libraries too
-    : > "$out.empty.c" && "$cc/aarch64-unknown-cosmo-cc" -c -o "$out.empty.o" "$out.empty.c" || exit
-    set -- "$out.empty.o"
+  if [ -n "$darwin" ]; then
+    "$host" -dynamiclib -Wl,-undefined,dynamic_lookup -o "$out" "$@"
+  else
+    "$host" -shared -o "$out" "$@"
   fi
-  exec "$cc/aarch64-linux-cosmo-ld" -r -o "$out" "$@"
-fi
-
+  exit ;;
+esac
+out=${out:-a.out}
 # link a program
 n=$# rdynamic=
 while [ $n -gt 0 ]; do

@@ -15,6 +15,7 @@ def rules(L,entry):
         prev.append((a,b))
     if not X: err.append('entry not in exec segment')
     return err
+bad=False
 for root,_,fs in os.walk(sys.argv[1]):
     for n in fs:
         p=os.path.join(root,n)
@@ -31,5 +32,6 @@ for root,_,fs in os.walk(sys.argv[1]):
             t,mm,v,entry,phoff,sh,fl,eh,phs,phn=struct.unpack_from('<HHIQQQIHHH',s,16)
             with open(p,'rb') as g: g.seek(phoff); d=g.read(phs*phn)
             L=[struct.unpack_from('<IIQQQQQQ',d,k*56) for k in range(phn)]
-            got=True; print('APE ',p[len(sys.argv[1]):],'OK' if not rules(L,entry) else rules(L,entry))
-        if not got: print('APE ',p,'NO arm64 image found')
+            got=True; err=rules(L,entry); bad=bad or bool(err); print('APE ',p[len(sys.argv[1]):],err or 'OK')
+        if not got: bad=True; print('APE ',p,'NO arm64 image found')
+sys.exit(bad)

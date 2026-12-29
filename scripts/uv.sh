@@ -1,10 +1,7 @@
 #!/bin/bash
 # Build libuv for Cosmopolitan (arm64) with the posix-poll backend.
-cd "$(dirname "$0")/.."
-ROOT=$PWD; export PATH=$ROOT/cosmocc/bin:$PATH
+cd "$(dirname "$0")/.."; . scripts/env.sh; ROOT=$R
 U=$ROOT/dl/libuv; O=$ROOT/build/uv; mkdir -p "$O"
-# treat Cosmopolitan as a generic POSIX platform in the public header (idempotent)
-grep -q __COSMOPOLITAN__ $U/include/uv/unix.h || sed -i '0,/#elif defined(__CYGWIN__) || \\/s//#elif defined(__CYGWIN__) || \\\n      defined(__COSMOPOLITAN__) || \\/' $U/include/uv/unix.h
 cp patches/uv-cosmo.c $U/src/unix/cosmo.c
 SRC="fs-poll idna inet random strscpy strtok thread-common threadpool timer uv-common uv-data-getter-setters version"
 UNIX="async core dl fs getaddrinfo getnameinfo loop-watcher loop pipe poll process random-devurandom signal stream tcp thread tty udp cosmo bsd-ifaddrs no-fsevents no-proctitle posix-hrtime posix-poll"

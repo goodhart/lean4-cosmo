@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compile the generated C of all core modules (skips objects that are already newer than the C).
-cd "$(dirname "$0")/.."; R=$PWD; export PATH=$R/cosmocc/bin:$PATH
-GEN=${GEN:-$R/gen/x86/c}; OUT=${OUT:-$R/build/c}; OPT=${OPT:--O2}
+cd "$(dirname "$0")/.."; . scripts/env.sh
+GEN=${GEN:-$R/gen/core/c}; OUT=${OUT:-$R/build/c}; OPT=${OPT:--O2}
 export R GEN OUT OPT
 one() {
   m=$1; f=$GEN/$m.c; o=$OUT/$m.o
@@ -20,7 +20,7 @@ one() {
     -fasynchronous-unwind-tables $d -I$R/inc -c "$f" -o "$o.tmp.o" 2>"$o.err" && \
   { case $m in LakeMain|LeanIR|LeanChecker|LeanExport|LeanExport/Main)
       # several tools define `main` helpers under the same names; keep only what others link against
-      aarch64-linux-cosmo-objcopy -w --keep-global-symbol='*_tool_main' --keep-global-symbol='*initialize_*' "$o.tmp.o";; esac; } && mv "$o.tmp.o" "$o" || { echo "FAIL $m"; head -5 "$o.err"; }
+      aarch64-linux-cosmo-objcopy -w --keep-global-symbol='*_tool_main' --keep-global-symbol='*initialize_*' "$o.tmp.o";; esac; } && mv "$o.tmp.o" "$o" || { echo "FAIL $m"; head -5 "$o.err"; exit 1; }
 }
 export -f one
-xargs -P"${J:-2}" -I{} bash -c 'one {}' < "${LIST:-$R/gen/modules}"
+xargs -P"$JOBS" -I{} bash -c 'one {}' < "${LIST:-$R/gen/modules}"

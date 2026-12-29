@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 28 Dec 2026 22:31:58 -0600
-Subject: [PATCH 2/4] feat: report loaded libraries on Cosmopolitan Libc
+Subject: [PATCH 2/6] feat: report loaded libraries on Cosmopolitan Libc
 
 `compact.cpp` lists loaded libraries through `dl_iterate_phdr`, which
 Cosmopolitan lacks. Its executables are static and loaded at a fixed

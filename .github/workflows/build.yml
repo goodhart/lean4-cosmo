@@ -1,0 +1,62 @@
+name: Build and test
+on:
+  push:
+    paths-ignore: ['**.md', 'LICENSE']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install tools and let the kernel run cosmocc's programs
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq lld clang zstd rsync
+          curl -fsSL -o /tmp/ape https://cosmo.zip/pub/cosmos/bin/ape-x86_64.elf
+          sudo install /tmp/ape /usr/bin/ape
+          echo ':APE:M::MZqFpD::/usr/bin/ape:' | sudo tee /proc/sys/fs/binfmt_misc/register || true
+          df -h /
+      # The generated C only depends on the Lean version. The rest is keyed by everything that affects it.
+      - uses: actions/cache@v4
+        with:
+          path: gen/core
+          key: gen-${{ hashFiles('scripts/env.sh', 'scripts/genone.sh') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/c
+            deps
+            build/uv
+            build/cadical
+          key: obj-${{ hashFiles('scripts/env.sh', 'scripts/cc.sh', 'scripts/deps.sh', 'scripts/uv.sh', 'scripts/cadical.sh', 'patches/*', 'patches/lean4/*') }}
+      - run: scripts/build.sh "$RUNNER_TEMP/toolchain"
+      - run: tar c -C "$RUNNER_TEMP" toolchain | zstd -T0 -6 -o toolchain.tar.zst && ls -la toolchain.tar.zst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toolchain
+          path: toolchain.tar.zst
+          compression-level: 0
+          retention-days: 14
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: toolchain
+      - run: zstd -dc toolchain.tar.zst | tar x && rm toolchain.tar.zst
+      - run: test/run.sh toolchain

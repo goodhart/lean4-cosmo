@@ -1,57 +1,60 @@
 #!/usr/bin/env python3
-"""mksymtab.py <nm> <out.S> <libc.a> <libm-ish names file> -- core objs @file -- lake objs @file
-Writes sorted name->address tables as assembly for cosmo_dl.cpp."""
+"""Generate the symbol tables for src/library/cosmo_dl.cpp.
+
+  mksymtab.py table <nm> <readelf> <out dir> <core objects> <lake objects>
+      Write <out dir>/symtab.S: sorted name -> address tables to link into the executable. The object lists are files
+      with one path per line. Also writes the names to core.names and lake.names.
+  mksymtab.py stub <nm> <executable> <names> <table symbol> <library name> <elf|macho>
+      Print assembly for a library without code that defines the names as absolute symbols at their addresses in the
+      executable, plus `<library name>_symtab`, which cosmo_dl.cpp uses to check that the two belong together."""
 import subprocess, sys
 
-nm, out, libcosmo, extra, core_list, lake_list = sys.argv[1:7]
+def lines(path):
+    return [l for l in open(path).read().split('\n') if l]
 
-tls = set()
-def find_tls(files):
-    # `nm` does not mark thread-locals; `readelf` does. Only the C++ and libuv objects have any.
-    readelf = nm.replace('aarch64-linux-cosmo-nm', 'x86_64-linux-cosmo-readelf')
-    import shutil
-    if not __import__('os').path.exists(readelf): readelf = shutil.which('readelf')
-    p = subprocess.run(['sh', readelf, '-sW'] + files if 'cosmo' in readelf else [readelf, '-sW'] + files, capture_output=True, text=True)
-    for l in p.stdout.splitlines():
-        w = l.split()
-        if len(w) >= 8 and w[3] == 'TLS': tls.add(w[7])
+def run(tool, args):
+    # `sh`: the tools are Actually Portable Executables
+    return subprocess.run(['sh', tool] + args, stdout=subprocess.PIPE, check=True, text=True).stdout.splitlines()
 
-def globals_of(files):
+def thread_locals(readelf, files):
+    # they have no fixed address, and `nm` does not mark them
+    return {w[7] for w in (l.split() for l in run(readelf, ['-sW'] + files)) if len(w) >= 8 and w[3] == 'TLS'}
+
+def global_names(nm, files, skip):
     names = set()
-    files = [f for f in files if f]
     for i in range(0, len(files), 400):
-        p = subprocess.run(['sh', nm, '-g', '--defined-only', '-P', '-A'] + files[i:i+400], capture_output=True, text=True)
-        for line in p.stdout.splitlines():
-            # file[member]: name type value size
-            rest = line.split(': ', 1)[1].split()
-            # plugins use the C API: no C++ names, and thread-locals have no fixed address
-            if rest[1] in 'TDBRVWuG' and not rest[0].startswith('_Z') and rest[0] not in tls:
-                names.add(rest[0])
+        for line in run(nm, ['-g', '--defined-only', '-P', '-A'] + files[i:i + 400]):
+            name, kind = line.split(': ', 1)[1].split()[:2]  # file[member]: name type value size
+            if kind in 'TDBRVWuG' and not name.startswith('_Z') and name not in skip:
+                names.add(name)
     return names
 
-find_tls([f for f in open(core_list).read().split('\n') if '/build/cpp/' in f or '/build/uv/' in f])
-print('tls', sorted(tls))
-core = globals_of(open(core_list).read().split('\n'))
-lake = globals_of(open(lake_list).read().split('\n')) - core
-have = globals_of([libcosmo])
-want = set(open(extra).read().split())
-missing = sorted(want - have - core)
-core |= want & have
-if missing:
-    print('not in libcosmo:', ' '.join(missing))
-
-def key(s): return s.encode()
 def table(f, label, names):
-    names = sorted(names, key=key)
     f.write(f'\t.section .data.rel.ro.{label},"aw"\n\t.balign 8\n\t.globl {label}\n{label}:\n')
-    for i, n in enumerate(names):
-        f.write(f'\t.quad .L{label}{i},{n}\n')
+    f.writelines(f'\t.quad .L{label}{i},{n}\n' for i, n in enumerate(names))
     f.write(f'\t.section .rodata.{label}_size,"a"\n\t.balign 8\n\t.globl {label}_size\n{label}_size:\t.quad {len(names)}\n')
     f.write(f'\t.section .rodata.{label}_str,"a"\n')
-    for i, n in enumerate(names):
-        f.write(f'.L{label}{i}:\t.asciz "{n}"\n')
+    f.writelines(f'.L{label}{i}:\t.asciz "{n}"\n' for i, n in enumerate(names))
     print(label, len(names))
 
-with open(out, 'w') as f:
-    table(f, 'lean_cosmo_symtab', core)
-    table(f, 'lean_cosmo_symtab_lake', lake)
+def main_table(nm, readelf, out, core_list, lake_list):
+    core_files, lake_files = lines(core_list), lines(lake_list)
+    skip = thread_locals(readelf, [f for f in core_files if '/build/c/' not in f]) | {'main'}
+    core = global_names(nm, core_files, skip)
+    lake = global_names(nm, lake_files, skip) - core
+    with open(f'{out}/symtab.S', 'w') as f:
+        for label, file, names in (('lean_cosmo_symtab', 'core', core), ('lean_cosmo_symtab_lake', 'lake', lake)):
+            names = sorted(names, key=str.encode)
+            table(f, label, names)
+            open(f'{out}/{file}.names', 'w').writelines(n + '\n' for n in names)
+
+def main_stub(nm, exe, names, anchor, lib, fmt):
+    addr = {}
+    for line in run(nm, ['-g', '--defined-only', '-P', exe]):
+        w = line.split()
+        addr[w[0]] = w[2]
+    prefix = '_' if fmt == 'macho' else ''
+    for name, a in [(lib + '_symtab', addr[anchor])] + [(n, addr[n]) for n in lines(names)]:
+        print(f'\t.globl {prefix}{name}\n\t.set {prefix}{name}, 0x{a}')
+
+{'table': main_table, 'stub': main_stub}[sys.argv[1]](*sys.argv[2:])

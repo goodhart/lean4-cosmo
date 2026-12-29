@@ -1,0 +1,20 @@
+name = "demo"
+defaultTargets = ["Demo", "Checks", "hello", "interp"]
+
+# compiled to native code and loaded into `lean` as plugins
+[[lean_lib]]
+name = "Demo"
+precompileModules = true
+
+# elaborating this runs the plugins
+[[lean_lib]]
+name = "Checks"
+
+[[lean_exe]]
+name = "hello"
+root = "Hello"
+
+[[lean_exe]]
+name = "interp"
+root = "Interp"
+supportInterpreter = true

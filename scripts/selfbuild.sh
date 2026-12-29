@@ -2,7 +2,7 @@
 # Milestone 3: re-elaborate core modules with the Cosmopolitan lean and compare each output with the
 # official release. Each output is deleted after comparison. Resumable.
 R=$(cd "$(dirname "$0")/.." && pwd); TC=${TC:?set TC to the packaged toolchain}; W=${W:-$R/build/self}; mkdir -p $W/tmp; export TC W R
-[ -f $R/gen/c.sha ] || (cd $R/gen/x86/c && find . -name '*.c' | sed 's|^\./||' | sort | xargs sha256sum) > $R/gen/c.sha
+[ -f $R/gen/c.sha ] || (cd $R/gen/core/c && find . -name '*.c' | sed 's|^\./||' | sort | xargs sha256sum) > $R/gen/c.sha
 one() {
   m=$1; tag=${m//\//.}
   [ -f "$W/done/$tag" ] && exit 0
