@@ -5,15 +5,19 @@ silicon and arm64 Linux. Built 2026-12-28 with cosmocc 5.1.0 (GCC 16.2).
 
 ## Status
 
-| Milestone | Linux (arm64) | macOS |
-|---|---|---|
-| 1. Feasibility | done | |
-| 2. `lean` runs, imports Init and Std | works | **not tested** |
-| 3. Rebuild the standard library and Lake | 20,216 of 20,218 files identical to the official release | not tested |
-| 4. Native compilation (`precompileModules`, `lean_exe`) | works | not tested |
-| 5. Packaged toolchain builds a real project | passes | not tested |
+Tested on every push by GitHub Actions: one package, built on x86-64 Linux, runs on both systems.
 
-Nothing has run on macOS yet. Everything said about macOS below is design, not a result.
+| | arm64 Linux | macOS 26, Apple silicon |
+|---|---|---|
+| `lean` and `lake`, importing Init and Std | works | works |
+| Tasks, processes, files, locks, deep recursion | same as official | same as official |
+| Native plugins (`precompileModules`) | works | works |
+| `lean_exe`, with and without `supportInterpreter` | works | works |
+| `lean --version` | 21 ms | 70 ms |
+| Rebuild all core modules | 20,216 of 20,218 files identical to the official release | not tested |
+| A larger project (44 jobs) | passes, 135 s | not tested |
+
+The rebuild of all core modules was done before plugins became native libraries.
 
 ## How it works
 
@@ -46,7 +50,7 @@ Nothing has run on macOS yet. Everything said about macOS below is design, not a
   dafb53c8...) with the same result.
 - **macOS loader rules, checked from Linux.** Every executable in `bin/` and `libexec/` meets the
   segment rules in the Apple silicon loader source (`scripts/check-loader-rules.py`): 16 KB alignment,
-  no writable and executable memory, no overlaps. This does not show that they run.
+  no writable and executable memory, no overlaps.
 - **.olean files are platform-neutral.** The official x86-64 and arm64 Linux releases ship identical sets.
 - **Behavior.** Tasks, processes, files, locks and the stack overflow message match the official build. The
   language server starts and reports errors. `lean_exe` works, with and without `supportInterpreter`.
@@ -55,7 +59,7 @@ Speed in an arm64 Linux VM, official and new builds run back to back:
 
 | | Official | This toolchain |
 |---|---|---|
-| Certificate-checking project (44 jobs, `precompileModules`) | 126.6 s | 134.7 to 141.2 s (137.1 s in a clean rebuild with the final binary) |
+| Certificate-checking project (44 jobs, `precompileModules`) | 126.6 s | 134.7 to 141.2 s with the first plugin loader, 135.1 s with native plugins |
 | Elaborating 30 `Lean.Meta` modules, two runs | 9.9 s, 9.1 s | 9.0 s, 10.4 s |
 | `lean --version` | 21 ms | 21 ms |
 
@@ -64,7 +68,7 @@ arm64 atomics, loading plugins closer to the runtime, 2 MB memory pages. Cause n
 
 ## Native compilation: the choice
 
-- cosmocc as `leanc`'s compiler: **chosen.** Works, 347 MB, 6 to 12% slower on that project.
+- cosmocc for programs and the host's `cc` for plugins: **chosen.** cosmocc adds 347 MB.
 - Clang: the same speed as GCC on that project, so an APE build of it was not pursued.
 - No `precompileModules`: not measured here.
 
@@ -92,9 +96,8 @@ arm64 atomics, loading plugins closer to the runtime, 2 MB memory pages. Cause n
   need `--inadvisably-no-sandbox`.
 - Mathlib has not been tried.
 
-## macOS: what to watch for
+## macOS notes
 
 - The first start compiles a small loader with Apple's `cc` (Xcode command line tools).
-- `lean` copies its code into memory at every start, so launches will be slower than the official build.
-- Plugin loading needs memory near the executable and permission to make it executable.
-- Programs that start `lean` without a shell fallback may report "Exec format error".
+- `lean` copies its 146 MB of code into memory at every start. That takes about 50 ms.
+- Only macOS 26 has been tested.

@@ -4,17 +4,15 @@ Patches and build scripts for running the [Lean 4](https://github.com/leanprover
 [Cosmopolitan Libc](https://github.com/jart/cosmopolitan). The goal is one arm64 toolchain folder that runs
 on both Linux and macOS (Apple silicon).
 
-**Status: works on arm64 Linux. Never run on macOS.** Experimental and unofficial; not affiliated with the
-Lean or Cosmopolitan projects. The code was written with Claude (Anthropic).
+[![Build and test](https://github.com/goodhart/lean4-cosmo/actions/workflows/build.yml/badge.svg)](https://github.com/goodhart/lean4-cosmo/actions/workflows/build.yml)
+
+**Status: works on arm64 Linux and on macOS 26 (Apple silicon).** Experimental and unofficial; not affiliated with
+the Lean or Cosmopolitan projects. The code was written with Claude (Anthropic).
 
 Target: Lean v4.38.0-rc2, commit `f0762daa887268d43a6198ba4c4eed7f8e3ad59b`, built with cosmocc 5.1.0.
 
-| | arm64 Linux | macOS |
-|---|---|---|
-| `lean`, `lake`, `leanir`, `leanchecker`, `leanexport` in one executable | works | not tested |
-| Rebuild all 2,890 core modules | 2,889 byte-identical to the official release | not tested |
-| `precompileModules` plugins, `lean_exe` | works | not tested |
-| Build time of a real project | 6 to 12% slower than the official build | not tested |
+`lean`, `lake`, `leanir`, `leanchecker` and `leanexport` are one executable for both systems. Plugins
+(`precompileModules`) are native libraries of each system, so use a separate build folder on each.
 
 [NOTES.md](NOTES.md) explains the design, the problems found, the measurements and the known gaps.
 
