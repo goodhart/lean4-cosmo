@@ -20,7 +20,8 @@ Target: Lean v4.38.0-rc2, commit `f0762daa887268d43a6198ba4c4eed7f8e3ad59b`, bui
 
 ## Layout
 
-- `patches/`: the commits for Lean itself (`lean4/`), changes to libuv, mimalloc, OpenSSL and cosmocc's linker
+- `patches/`: the commits for Lean itself (`lean4/`, also the
+  [`cosmopolitan` branch](https://github.com/goodhart/lean4/tree/cosmopolitan) of a Lean fork), changes to libuv, mimalloc, OpenSSL and cosmocc's linker
   script, and the combined entry point (`multicall.cpp`)
 - `scripts/`: the build
 - `wrappers/`: the wrappers that stand in for `clang`, `leanc`, `llvm-ar` and `leantar`
