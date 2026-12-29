@@ -23,7 +23,7 @@ Target: Lean v4.38.0-rc2, commit `f0762daa887268d43a6198ba4c4eed7f8e3ad59b`, bui
 - `patches/`: changes to libuv, mimalloc, OpenSSL and cosmocc's linker script, plus the symbol table and
   plugin loader (`cosmo_dl.cpp`) and the combined entry point (`multicall.cpp`)
 - `scripts/`: the build; `patch.py` applies the changes to Lean's own C++
-- `toolchain-bin/`: the wrappers that stand in for `clang`, `leanc`, `llvm-ar` and `leantar`
+- `wrappers/`: the wrappers that stand in for `clang`, `leanc`, `llvm-ar` and `leantar`
 - `test/`, `mac-test.sh`: checks to run on a packaged toolchain
 
 ## Build
@@ -46,7 +46,7 @@ re-run, and `genone.sh` and `cc.sh` on a sample of modules. A full build in one 
 
 Packaging is still manual. The toolchain folder is the official release's `lib/lean` (`.olean`, `.ilean`,
 `.ir`), `include` and `src`, with: `bin/lean` replaced by `lean.ape` and the other tools as symbolic links to
-it, the `toolchain-bin/` wrappers in `bin/`, a trimmed cosmocc in `libexec/cosmocc`, the official `leantar`
+it, the `wrappers/` wrappers in `bin/`, a trimmed cosmocc in `libexec/cosmocc`, the official `leantar`
 binaries in `libexec/leantar/{linux,macos}-arm64`, and static libraries rebuilt from the objects above.
 
 ## License
