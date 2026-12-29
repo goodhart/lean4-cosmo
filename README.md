@@ -48,3 +48,8 @@ Packaging is still manual. The toolchain folder is the official release's `lib/l
 `.ir`), `include` and `src`, with: `bin/lean` replaced by `lean.ape` and the other tools as symbolic links to
 it, the `toolchain-bin/` wrappers in `bin/`, a trimmed cosmocc in `libexec/cosmocc`, the official `leantar`
 binaries in `libexec/leantar/{linux,macos}-arm64`, and static libraries rebuilt from the objects above.
+
+## License
+
+[Apache 2.0](LICENSE), the same as Lean. The `.patch` and `.diff` files contain excerpts of the projects they
+change, which keep their own licenses: libuv and mimalloc (MIT), OpenSSL (Apache 2.0) and Cosmopolitan (ISC).
