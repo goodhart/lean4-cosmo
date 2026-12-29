@@ -20,14 +20,21 @@ Nothing has run on macOS yet. Everything said about macOS below is design, not a
 - **One executable.** `lean`, `lake`, `leanir`, `leanchecker` and `leanexport` are links to one static
   207 MB file that picks the tool by name (`patches/multicall.cpp`).
 - **Symbol lookup.** The interpreter finds native code through `dlsym`, which a static binary lacks. A
-  sorted table of 285,349 names is linked in instead (`scripts/mksymtab.py`). Lake's symbols are
+  sorted table of about 285,000 names is linked in instead (`scripts/mksymtab.py`). Lake's symbols are
   hidden from plain `lean`, because its modules are not initialized there.
-- **Plugins** (`precompileModules`). `leanc -shared` makes a relocatable arm64 object, and `lean` loads it
-  with its own loader (`src/library/cosmo_dl.cpp` in `patches/lean4/`). Neither system's dynamic linker is involved, so one
-  file is meant to work on both. Plugins from other toolchains are rejected with a message.
-- **C compiler.** `bin/clang` and `bin/leanc` are scripts around a trimmed cosmocc GCC in `libexec/`.
-- **Platform.** `System.Platform.target` is `aarch64-unknown-cosmo` on both systems; `isOSX` and `isLinux`
-  are both false. That keeps Lake's traces identical, so a build folder can be shared.
+- **Plugins** (`precompileModules`) are the host's own shared libraries, `.so` or `.dylib`, loaded with
+  `cosmo_dlopen` (`src/library/cosmo_dl.cpp` in `patches/lean4/`). The host's linker cannot see the symbols of a
+  static executable, so `lib/lean/libleanshared.{so,dylib}` defines them as absolute symbols. That works because
+  the executable is always loaded at the same address.
+- **C compiler.** `bin/clang` and `bin/leanc` are scripts. `-c` compiles twice: with a trimmed cosmocc GCC from
+  `libexec/` for programs, and with the host's `cc` for plugins. The host object is kept in a section of the first
+  one, like a fat LTO object. `-shared` links the host objects with the host's `cc`.
+- **The x28 rule.** Cosmopolitan's arm64 code keeps the thread pointer in register x28. Plugins that call it are
+  compiled with `-ffixed-x28`.
+- **Platform.** `System.Platform` reports the system at run time: `isLinux` with target
+  `aarch64-unknown-linux-cosmo`, or `isOSX` with `arm64-apple-darwin-cosmo`. Lake then keeps native files of the
+  two systems apart. `.olean` files do not depend on the platform, but modules that import precompiled ones are
+  rebuilt when the system changes, so use a build folder per system.
 
 ## Results
 
@@ -43,8 +50,6 @@ Nothing has run on macOS yet. Everything said about macOS below is design, not a
 - **.olean files are platform-neutral.** The official x86-64 and arm64 Linux releases ship identical sets.
 - **Behavior.** Tasks, processes, files, locks and the stack overflow message match the official build. The
   language server starts and reports errors. `lean_exe` works, with and without `supportInterpreter`.
-- **Shared build folder.** A build made in this folder was accepted from another path with no rebuild
-  (Linux to Linux).
 
 Speed in an arm64 Linux VM, official and new builds run back to back:
 
@@ -77,8 +82,11 @@ arm64 atomics, loading plugins closer to the runtime, 2 MB memory pages. Cause n
 ## Known gaps
 
 - arm64 only.
-- Thread-local variables in plugins are not supported.
-- FFI libraries must be static (`.a`) and built with this toolchain's `leanc`. System libraries can't be loaded.
+- Only the toolchain's own programs can load plugins. A `lean_exe` with `supportInterpreter` cannot.
+- C code in plugins must not call back into Lean through a system library that uses x28 itself, such as a
+  callback from `qsort`, or from a thread that the plugin created.
+- C++ exceptions cannot pass through plugin code.
+- FFI libraries must be built with this toolchain's `leanc`, or be host shared libraries that do not call Lean.
 - Not included: `lean-beam`, `con-leche`, `con-ron`, `leanchecker-paranoid`.
 - `lake comparator` and `lake check` need a sandbox that Lake only knows for macOS and Linux, so here they
   need `--inadvisably-no-sandbox`.
